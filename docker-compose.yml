@@ -1,0 +1,39 @@
+# Everything for the demo:  docker compose up --build   then open http://localhost:8080
+x-node: &node
+  image: postgres:16
+  environment:
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    POSTGRES_DB: hospital
+  # logical replication for the backups + prepared transactions for 2PC
+  command: ["postgres", "-c", "wal_level=logical", "-c", "max_prepared_transactions=20"]
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h localhost -U postgres -d hospital"]
+    interval: 2s
+    retries: 60
+
+services:
+  node_khi:            # Site 1 - Karachi (Head Office)
+    <<: *node
+    container_name: node_khi
+    ports: ["5433:5432"]
+  node_lhe:            # Site 2 - Lahore Branch
+    <<: *node
+    container_name: node_lhe
+    ports: ["5434:5432"]
+  node_isb:            # Site 3 - Islamabad Branch
+    <<: *node
+    container_name: node_isb
+    ports: ["5435:5432"]
+
+  app:                 # Python code + web dashboard
+    build: .
+    container_name: ddb_app
+    ports: ["8080:8080"]
+    volumes:
+      # lets the dashboard turn a site off and on (docker stop / docker start)
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      node_khi: { condition: service_healthy }
+      node_lhe: { condition: service_healthy }
+      node_isb: { condition: service_healthy }

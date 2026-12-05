@@ -1,0 +1,5 @@
+.pgdata
+__pycache__
+*.pyc
+.git
+results/*.json
