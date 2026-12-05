@@ -1,0 +1,85 @@
+
+========================================================================
+5.1 RECONSTRUCTION & INTEGRITY
+========================================================================
+Horizontal fragments: patient_khi=1000, patient_lhe=1000, patient_isb=1000
+  Completeness   : union of fragments has 3000 ids, original has 3000 -> PASS
+  Disjointness   : ids appearing in more than one fragment = 0 -> PASS
+  Predicate check: rows stored at the wrong city = 0 -> PASS
+  Reconstruction : SELECT count(*) FROM patient_all (UNION ALL) = 3000 -> PASS
+  Derived fragments (appointments): 8932 rebuilt vs 8932 original -> PASS
+  Vertical       : profile JOIN billing = 3000 rows, identical to original on all 9 columns -> PASS
+  Backup check   : patient_khi at Karachi vs copy at Lahore checksum MATCH
+  Backup check   : patient_lhe at Lahore vs copy at Islamabad checksum MATCH
+  Backup check   : patient_isb at Islamabad vs copy at Karachi checksum MATCH
+
+========================================================================
+5.3 QUERY EXECUTION COMPARISON (median of 30 runs)
+========================================================================
+  Local fragment query (at Lahore)                               median     0.56 ms   p95     0.70 ms
+  Same query on remote fragment (Karachi -> Lahore via FDW)      median     0.89 ms   p95     1.02 ms
+  Local join: patients x appointments x doctors (Lahore only)    median     1.21 ms   p95     1.32 ms
+  Cross-site join over all 3 sites (global views)                median    15.95 ms   p95    17.14 ms
+
+========================================================================
+REPLICATION LAG: new Lahore patient -> backup copy at Islamabad
+========================================================================
+  median lag 0.7 ms, max 3.0 ms over 10 inserts
+
+========================================================================
+4.3 DISTRIBUTED TRANSACTION - TWO-PHASE COMMIT
+========================================================================
+
+A. Normal transfer
+  [2PC] Transfer patient 100007: Karachi -> Lahore  (gid=transfer_100007_0fe897)
+    phase 1: Karachi    deleted 1 patient + 4 appointments -> PREPARED (vote YES)
+    phase 1: Lahore     inserted 1 patient + 4 appointments -> PREPARED (vote YES)
+    phase 2: all sites voted YES -> COMMIT PREPARED on both sites
+  patient 100007 copies before: {'Karachi': 1, 'Lahore': 0, 'Islamabad': 0}
+  patient 100007 copies after : {'Karachi': 0, 'Lahore': 1, 'Islamabad': 0}   (exactly one copy -> no loss, no duplicate)
+  leftover prepared transactions: 0
+
+B. Coordinator error after both sites voted YES
+  [2PC] Transfer patient 100008: Karachi -> Lahore  (gid=transfer_100008_c0cfba)
+    phase 1: Karachi    deleted 1 patient + 5 appointments -> PREPARED (vote YES)
+    phase 1: Lahore     inserted 1 patient + 5 appointments -> PREPARED (vote YES)
+    failure: simulated coordinator error after both votes
+    phase 2: GLOBAL ABORT -> rolled back at Karachi, Lahore
+  patient 100008 copies before: {'Karachi': 1, 'Lahore': 0, 'Islamabad': 0}
+  patient 100008 copies after : {'Karachi': 1, 'Lahore': 0, 'Islamabad': 0}   (exactly one copy -> no loss, no duplicate)
+  leftover prepared transactions: 0
+
+C. Destination site is down
+  [2PC] Transfer patient 100009: Karachi -> Islamabad  (gid=transfer_100009_051ec5)
+    failure: connection to server at "localhost", port 5435 failed: [Errno 111] Connection refused
+    phase 2: GLOBAL ABORT -> rolled back at Karachi
+  patient 100009 copies before: {'Karachi': 1, 'Lahore': 0, 'Islamabad': 'site down'}
+  patient 100009 copies after : {'Karachi': 1, 'Lahore': 0, 'Islamabad': 'site down'}   (exactly one copy -> no loss, no duplicate)
+  leftover prepared transactions: 0
+
+========================================================================
+5.2 NODE FAILURE TEST - switching off Site 2 - Lahore Branch
+========================================================================
+Lahore site is DOWN (is_up=False)
+
+Global view at head office (postgres_fdw, no failover): ERROR: could not connect to server "srv_lhe"
+Local query at Karachi still works: 1000 Karachi patients
+
+Baseline (one copy per fragment)
+  successful reads : 204/300  (68.0% available)
+  failed reads     : 96  {'Lahore': 96}
+  served by backup : 0
+  median latency   : 0.24 ms
+  write to Lahore  : rejected: Lahore site is down: its records are read-only until it recovers
+
+Proposed (neighbour backup + failover)
+  successful reads : 300/300  (100.0% available)
+  failed reads     : 0  {}
+  served by backup : 96
+  median latency   : 0.40 ms
+  write to Lahore  : rejected: Lahore site is down: its records are read-only until it recovers
+
+Failure detection: first Lahore read after the crash 4.02 ms, later reads (site skipped) 0.31 ms
+
+Restarting Lahore ...
+After recovery, Lahore reads are served by: Lahore (its own site)

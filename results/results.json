@@ -1,0 +1,122 @@
+{
+  "reconstruction": {
+    "fragment_sizes": {
+      "KHI": 1000,
+      "LHE": 1000,
+      "ISB": 1000
+    },
+    "original": 3000,
+    "union": 3000,
+    "overlap": 0,
+    "wrong_city": 0,
+    "view_count": 3000,
+    "appointments_rebuilt": 8932,
+    "appointments_original": 8932,
+    "vertical_rows": 3000,
+    "vertical_match": true,
+    "backups_match": true
+  },
+  "timing": [
+    {
+      "query": "Local fragment query (at Lahore)",
+      "sql": "SELECT count(*), sum(fee) FROM appointment_lhe WHERE status='Completed'",
+      "median_ms": 0.56,
+      "p95_ms": 0.7
+    },
+    {
+      "query": "Same query on remote fragment (Karachi -> Lahore via FDW)",
+      "sql": "SELECT count(*), sum(fee) FROM remote.appointment_lhe WHERE status='Completed'",
+      "median_ms": 0.89,
+      "p95_ms": 1.02
+    },
+    {
+      "query": "Local join: patients x appointments x doctors (Lahore only)",
+      "sql": "SELECT d.specialization, count(*), sum(a.fee) FROM appointment_lhe a JOIN patient_lhe p USING (patient_id) JOIN doctor d USING (doctor_id) GROUP BY 1",
+      "median_ms": 1.21,
+      "p95_ms": 1.32
+    },
+    {
+      "query": "Cross-site join over all 3 sites (global views)",
+      "sql": "SELECT p.city, d.specialization, count(*), sum(a.fee) FROM appointment_all a JOIN patient_all p USING (patient_id) JOIN doctor d USING (doctor_id) GROUP BY 1, 2",
+      "median_ms": 15.95,
+      "p95_ms": 17.14
+    }
+  ],
+  "replication_lag": {
+    "median_ms": 0.7,
+    "max_ms": 3.0,
+    "samples": 10
+  },
+  "twopc": [
+    {
+      "case": "A. Normal transfer",
+      "committed": true,
+      "before": {
+        "Karachi": 1,
+        "Lahore": 0,
+        "Islamabad": 0
+      },
+      "after": {
+        "Karachi": 0,
+        "Lahore": 1,
+        "Islamabad": 0
+      },
+      "leftover_prepared": 0
+    },
+    {
+      "case": "B. Coordinator error after both sites voted YES",
+      "committed": false,
+      "before": {
+        "Karachi": 1,
+        "Lahore": 0,
+        "Islamabad": 0
+      },
+      "after": {
+        "Karachi": 1,
+        "Lahore": 0,
+        "Islamabad": 0
+      },
+      "leftover_prepared": 0
+    },
+    {
+      "case": "C. Destination site is down",
+      "committed": false,
+      "before": {
+        "Karachi": 1,
+        "Lahore": 0,
+        "Islamabad": "site down"
+      },
+      "after": {
+        "Karachi": 1,
+        "Lahore": 0,
+        "Islamabad": "site down"
+      },
+      "leftover_prepared": 0
+    }
+  ],
+  "failover": {
+    "failed_site": "Lahore",
+    "requests": 300,
+    "fdw_global_view": "ERROR: could not connect to server \"srv_lhe\"",
+    "local_query_rows": 1000,
+    "BaselineRouter": {
+      "success": 204,
+      "failed": 96,
+      "availability_pct": 68.0,
+      "served_by_backup": 0,
+      "median_ms": 0.24,
+      "write_during_outage": "rejected: Lahore site is down: its records are read-only until it recovers"
+    },
+    "FailoverRouter": {
+      "success": 300,
+      "failed": 0,
+      "availability_pct": 100.0,
+      "served_by_backup": 96,
+      "median_ms": 0.4,
+      "write_during_outage": "rejected: Lahore site is down: its records are read-only until it recovers"
+    },
+    "first_failover_ms": 4.02,
+    "later_failover_ms": 0.31,
+    "after_recovery_served_by": "Lahore"
+  }
+}

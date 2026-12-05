@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Distributed Patient Records — Live Demo</title>
+<style>
+  :root { --navy:#14213D; --ink:#3B4658; --muted:#6B7689; --paper:#F5F7FA; --card:#FFFFFF; --line:#DCE2EA;
+          --blue:#1B64BE; --blue-soft:#E3EEFB; --orange:#C2531B; --orange-soft:#FDEDE4; --ok:#1B64BE; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI", system-ui, -apple-system, Arial, sans-serif; background:var(--paper); color:var(--ink); }
+  header { background:var(--navy); color:#F5F7FA; padding:22px 32px; display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:22px; }
+  header p { margin:4px 0 0; color:#BFCBE0; font-size:14px; }
+  main { max-width:1200px; margin:0 auto; padding:24px 32px 48px; }
+  .banner { padding:12px 16px; border-radius:10px; background:var(--blue-soft); color:var(--navy); margin-bottom:20px; font-size:14px; }
+  .banner.err { background:var(--orange-soft); color:var(--orange); }
+  .sites { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-bottom:24px; }
+  .site { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; border-top:5px solid var(--blue); }
+  .site.off { border-top-color:var(--orange); background:#FFFAF7; }
+  .site h3 { margin:0; font-size:19px; color:var(--navy); display:flex; justify-content:space-between; align-items:center; }
+  .role { font-size:13px; color:var(--muted); margin:2px 0 12px; }
+  .pill { font-size:12px; font-weight:600; padding:3px 10px; border-radius:20px; background:var(--blue-soft); color:var(--blue); }
+  .off .pill { background:var(--orange-soft); color:var(--orange); }
+  .kv { font-size:14px; margin:4px 0; }
+  .kv b { color:var(--navy); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; }
+  .panel h2 { margin:0 0 4px; font-size:18px; color:var(--navy); }
+  .panel .sub { margin:0 0 14px; font-size:13px; color:var(--muted); }
+  button { font:inherit; font-size:14px; font-weight:600; border:none; border-radius:8px; padding:9px 14px; cursor:pointer; background:var(--navy); color:#fff; }
+  button.secondary { background:#fff; color:var(--navy); border:1px solid var(--line); }
+  button.warn { background:var(--orange); }
+  button:disabled { opacity:.5; cursor:wait; }
+  input, select { font:inherit; font-size:14px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  label.chk { font-size:14px; display:flex; gap:6px; align-items:center; }
+  .hint { font-size:12px; color:var(--muted); }
+  .result { margin-top:8px; font-size:14px; }
+  .answer { padding:10px 12px; border-radius:8px; background:var(--blue-soft); color:var(--navy); margin-bottom:10px; }
+  .answer.bad { background:var(--orange-soft); color:var(--orange); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; }
+  .bars { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:6px; }
+  .barbox { border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .barbox .label { font-size:13px; color:var(--muted); margin-bottom:6px; }
+  .big { font-size:40px; font-weight:700; color:var(--navy); line-height:1.1; }
+  .track { height:12px; background:#EDF1F6; border-radius:6px; overflow:hidden; margin:8px 0; }
+  .fill { height:100%; background:var(--blue); border-radius:6px; transition:width .6s; }
+  .fill.low { background:var(--orange); }
+  ol.log { margin:6px 0 10px; padding-left:20px; font-size:13px; font-family:Consolas, monospace; }
+  ol.log li { margin:3px 0; }
+  .check { font-size:14px; margin:4px 0; }
+  .check b { color:var(--blue); }
+  .check b.no { color:var(--orange); }
+  @media (max-width: 900px) { .sites, .grid2, .bars { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Fault-Tolerant Distributed Patient Records</h1>
+    <p>Three PostgreSQL sites · each city’s data backed up at the next city (Karachi → Lahore → Islamabad → Karachi)</p>
+  </div>
+  <button class="secondary" id="resetBtn" onclick="resetDb()">Reset database</button>
+</header>
+<main>
+  <div class="banner" id="banner">Connecting…</div>
+
+  <div class="sites" id="sites"></div>
+
+  <div class="grid2">
+    <section class="panel">
+      <h2>1. Search a patient</h2>
+      <p class="sub">Type a patient ID. You don’t say which city stores it: the program finds it (location transparency).</p>
+      <div class="row">
+        <input id="pid" value="200417" size="10" aria-label="Patient ID">
+        <label class="chk"><input type="checkbox" id="useBackup" checked> Use backup (our solution)</label>
+        <button onclick="search()">Search</button>
+      </div>
+      <p class="hint">Try 100007 (Karachi), 200417 (Lahore), 300025 (Islamabad). IDs run 100001–101000, 200001–201000, 300001–301000.</p>
+      <div class="result" id="searchOut"></div>
+    </section>
+
+    <section class="panel">
+      <h2>2. Site failure test</h2>
+      <p class="sub">Sends the same 300 random patient searches. Turn a site off first, then compare.</p>
+      <div class="row">
+        <button class="secondary" onclick="availability(false)">Run without backup</button>
+        <button onclick="availability(true)">Run with our backup</button>
+      </div>
+      <div class="bars">
+        <div class="barbox"><div class="label">Without backup (base paper)</div><div id="av0" class="hint">Not run yet</div></div>
+        <div class="barbox"><div class="label">With our backup</div><div id="av1" class="hint">Not run yet</div></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>3. Move a patient (two-phase commit)</h2>
+      <p class="sub">Deletes at one site and inserts at the other: both happen, or neither.</p>
+      <div class="row">
+        <input id="tid" value="100008" size="10" aria-label="Patient ID to move">
+        <select id="tfrom" aria-label="From"><option value="KHI">Karachi</option><option value="LHE">Lahore</option><option value="ISB">Islamabad</option></select>
+        <span>→</span>
+        <select id="tto" aria-label="To"><option value="LHE">Lahore</option><option value="KHI">Karachi</option><option value="ISB">Islamabad</option></select>
+      </div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="tfail"> Simulate an error after both sites are ready</label>
+        <button onclick="transfer()">Move patient</button>
+      </div>
+      <div class="result" id="tout"></div>
+    </section>
+
+    <section class="panel">
+      <h2>4. Correctness check</h2>
+      <p class="sub">Checks completeness, disjointness, reconstruction and that every backup matches its main copy. All sites must be on.</p>
+      <div class="row"><button onclick="correctness()">Run check</button></div>
+      <div class="result" id="cout"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let busy = false;
+
+async function api(method, url) {
+  const r = await fetch(url, { method });
+  const j = await r.json().catch(() => ({ error: "No response" }));
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+function setBusy(on) { busy = on; document.querySelectorAll("button").forEach((b) => (b.disabled = on)); }
+async function run(fn) { if (busy) return; setBusy(true); try { await fn(); } catch (e) { showBanner(e.message, true); } finally { setBusy(false); refresh(); } }
+function showBanner(msg, err) { const b = $("banner"); b.textContent = msg; b.className = "banner" + (err ? " err" : ""); }
+
+async function refresh() {
+  try {
+    const s = await api("GET", "/api/status");
+    if (!s.ready) showBanner(s.message, s.message.startsWith("Setup failed"));
+    else if (!busy) {
+      const off = s.sites.filter((x) => !x.up).map((x) => x.city);
+      showBanner(off.length ? `${off.join(", ")} site is OFF. Try a search or the failure test.` : "All three sites are running.", off.length > 0);
+    }
+    $("sites").innerHTML = s.sites.map((x) => `
+      <div class="site ${x.up ? "" : "off"}">
+        <h3>${esc(x.city)} <span class="pill">${x.up ? "Running" : "Off"}</span></h3>
+        <div class="role">${x.code === "KHI" ? "Site 1 · Head office" : (x.code === "LHE" ? "Site 2 · Branch" : "Site 3 · Branch")}</div>
+        <div class="kv">Patients: <b>${x.up ? x.patients : "—"}</b> · Appointments: <b>${x.up ? x.appointments : "—"}</b></div>
+        <div class="kv">Its data is backed up at <b>${esc(x.backup_at)}</b></div>
+        <div class="kv">Holds the backup of <b>${esc(x.holds_backup_of)}</b></div>
+        <div class="row" style="margin:12px 0 0;">
+          ${x.up ? `<button class="warn" onclick="site('${x.code}','stop')">Turn off</button>`
+                 : `<button onclick="site('${x.code}','start')">Turn on</button>`}
+        </div>
+      </div>`).join("");
+    if (busy) document.querySelectorAll("#sites button").forEach((b) => (b.disabled = true));
+  } catch (e) { showBanner("Dashboard server not reachable: " + e.message, true); }
+}
+
+function site(code, action) {
+  run(async () => { showBanner(action === "stop" ? "Turning the site off…" : "Turning the site on (a few seconds)…"); const r = await api("POST", `/api/site?code=${code}&action=${action}`); showBanner(r.message); });
+}
+
+function search() {
+  run(async () => {
+    const id = $("pid").value.trim(), b = $("useBackup").checked ? 1 : 0;
+    const r = await api("GET", `/api/search?id=${encodeURIComponent(id)}&backup=${b}`);
+    if (!r.found) { $("searchOut").innerHTML = `<div class="answer bad">✗ ${esc(r.message)}</div>`; return; }
+    $("searchOut").innerHTML = `
+      <div class="answer">✓ Found <b>${esc(r.patient)}</b> (${esc(r.home_city)} patient).<br>
+      Answered by <b>${esc(r.served_by)}</b>${r.used_backup ? " — <b>from the backup copy</b>" : " — its own site"} in ${r.ms} ms.</div>
+      <table><tr><th>Date</th><th>Doctor</th><th>Specialization</th><th>Status</th><th>Fee (Rs)</th></tr>
+      ${r.appointments.map((a) => `<tr>${a.map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</table>`;
+  });
+}
+
+function availability(withBackup) {
+  run(async () => {
+    const box = $(withBackup ? "av1" : "av0"); box.innerHTML = "Running 300 searches…";
+    const r = await api("POST", `/api/availability?backup=${withBackup ? 1 : 0}`);
+    const failed = Object.entries(r.failed).map(([c, n]) => `${n} ${c}`).join(", ");
+    box.innerHTML = `<div class="big">${r.pct}%</div>
+      <div class="track"><div class="fill ${r.pct < 100 ? "low" : ""}" style="width:${r.pct}%"></div></div>
+      <div class="hint">${r.answered} of ${r.requests} answered${r.from_backup ? ` · ${r.from_backup} from backup` : ""}${failed ? ` · failed: ${esc(failed)}` : ""}</div>`;
+  });
+}
+
+function transfer() {
+  run(async () => {
+    const id = $("tid").value.trim(), f = $("tfrom").value, t = $("tto").value, fail = $("tfail").checked ? 1 : 0;
+    if (f === t) throw new Error("Choose two different cities.");
+    const r = await api("POST", `/api/transfer?id=${encodeURIComponent(id)}&from=${f}&to=${t}&fail=${fail}`);
+    $("tout").innerHTML = `
+      <div class="answer ${r.committed ? "" : "bad"}">${r.committed ? "✓ Committed on both sites" : "✗ Global abort: the move was cancelled and nothing changed"}</div>
+      <ol class="log">${r.log.map((l) => `<li>${esc(l.trim())}</li>`).join("")}</ol>
+      <table><tr><th>City</th><th>Copies of this patient now</th></tr>
+      ${Object.entries(r.where).map(([c, n]) => `<tr><td>${esc(c)}</td><td>${esc(n)}</td></tr>`).join("")}</table>`;
+  });
+}
+
+function correctness() {
+  run(async () => {
+    const r = await api("POST", "/api/correctness");
+    const frag = Object.entries(r.fragments).map(([c, n]) => `${c}: ${n}`).join(" · ");
+    $("cout").innerHTML = `
+      <div class="check">Fragments: ${esc(frag)}</div>
+      <div class="check">Completeness: <b>${r.total} patients</b> in the fragments together</div>
+      <div class="check">Disjointness: <b class="${r.overlap ? "no" : ""}">${r.overlap} patients</b> found in two fragments</div>
+      <div class="check">Horizontal rebuild (UNION view): <b>${r.view_count} rows</b></div>
+      <div class="check">Vertical rebuild (profile JOIN billing): <b>${r.vertical_rows} rows</b></div>
+      ${r.backups.map((b) => `<div class="check">Backup of ${esc(b.fragment)} at ${esc(b.backup_at)}: <b class="${b.match ? "" : "no"}">${b.match ? "matches" : "DIFFERENT"}</b></div>`).join("")}`;
+  });
+}
+
+function resetDb() {
+  if (!confirm("Rebuild the whole database from scratch? This takes about 20 seconds.")) return;
+  run(async () => { showBanner("Rebuilding the database…"); const r = await api("POST", "/api/reset"); showBanner(r.message); });
+}
+
+refresh();
+setInterval(() => { if (!busy) refresh(); }, 4000);
+</script>
+</body>
+</html>
