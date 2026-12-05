@@ -1,10 +1,13 @@
-# Everything for the demo:  docker compose up --build   then open http://localhost:8080
+# Everything for the demo:  docker compose up   then open http://localhost:8080
+# Only two ready-made images are downloaded (postgres:16 and python:3.12-slim).
+# Nothing is built and nothing is installed with pip.
 x-node: &node
   image: postgres:16
   environment:
     POSTGRES_USER: postgres
     POSTGRES_PASSWORD: postgres
     POSTGRES_DB: hospital
+    POSTGRES_HOST_AUTH_METHOD: trust   # demo only: no password checks between the sites
   # logical replication for the backups + prepared transactions for 2PC
   command: ["postgres", "-c", "wal_level=logical", "-c", "max_prepared_transactions=20"]
   healthcheck:
@@ -26,11 +29,19 @@ services:
     container_name: node_isb
     ports: ["5435:5432"]
 
-  app:                 # Python code + web dashboard
-    build: .
+  app:                 # Python code + web dashboard (uses the built-in psycopg2/ driver folder)
+    image: python:3.12-slim
     container_name: ddb_app
+    working_dir: /app
+    command: ["python", "app.py"]
+    environment:
+      DDB_IN_DOCKER: "1"
+      DDB_MODE: docker
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
     ports: ["8080:8080"]
     volumes:
+      - .:/app
       # lets the dashboard turn a site off and on (docker stop / docker start)
       - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
